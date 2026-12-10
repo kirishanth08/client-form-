@@ -15,6 +15,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: () => '/api/v1/public/leads/website',
       },
+      '/api/send-sample-email': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        rewrite: () => '/api/v1/public/send-sample-email',
+      },
     },
   },
 });

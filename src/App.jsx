@@ -16,6 +16,57 @@ const STATES = [
   'Other',
 ];
 
+const EMAIL_TEMPLATES = [
+  {
+    id: 'bulk_quote',
+    label: 'Bulk Fastener Quotation',
+    subject: 'RFQ: Need GST Quotation for Industrial Fasteners',
+    senderName: 'Karthik Sundaram',
+    companyName: 'Sri Murugan Engineering Works',
+    mobileNumber: '9842145678',
+    quantity: '50',
+    quantityUnit: 'box',
+    buildBody: ({ senderName, companyName, mobileNumber, productName, quantity, quantityUnit }) =>
+      `Hello Sales Team,\n\nWe require a GST quotation for ${quantity || 50} ${quantityUnit || 'box'} of ${
+        productName || 'M12 High Tensile Hex Head Bolt (Grade 8.8, 50mm)'
+      }.\n\nCompany: ${companyName || 'Sri Murugan Engineering Works'}\nContact: ${
+        senderName || 'Karthik Sundaram'
+      }\nPhone: ${mobileNumber || '9842145678'}\n\nPlease share your best rate and delivery timeline to Coimbatore.`,
+  },
+  {
+    id: 'flange_nut',
+    label: 'Stainless Steel Nut Repeat Order',
+    subject: 'Urgent Requirement: SS 304 Flange Nuts',
+    senderName: 'Aravind Krishnan',
+    companyName: 'Lakshmi Precision Components',
+    mobileNumber: '9894012345',
+    quantity: '30',
+    quantityUnit: 'box',
+    buildBody: ({ senderName, companyName, mobileNumber, productName, quantity, quantityUnit }) =>
+      `Dear Team,\n\nKindly send quote for ${quantity || 30} ${quantityUnit || 'box'} of ${
+        productName || 'M10 Stainless Steel Flange Nut (SS 304)'
+      } for dispatch this week.\n\nFirm: ${companyName || 'Lakshmi Precision Components'}\nName: ${
+        senderName || 'Aravind Krishnan'
+      }\nMobile: ${mobileNumber || '9894012345'}`,
+  },
+  {
+    id: 'dealer_enquiry',
+    label: 'Authorized Dealer / Tier Price Enquiry',
+    subject: 'Dealer Rate Enquiry — Monthly Stock Requirement',
+    senderName: 'Senthil Nathan',
+    companyName: 'Kovai Hardware & Mill Stores',
+    mobileNumber: '9789054321',
+    quantity: '100',
+    quantityUnit: 'kg',
+    buildBody: ({ senderName, companyName, mobileNumber, productName, quantity, quantityUnit }) =>
+      `Hi,\n\nWe are looking for wholesale/distributor pricing for ${quantity || 100} ${quantityUnit || 'kg'} of ${
+        productName || 'Heavy Duty Spring Washer 16mm (Zinc Plated)'
+      }.\n\nCompany: ${companyName || 'Kovai Hardware & Mill Stores'}\nContact Person: ${
+        senderName || 'Senthil Nathan'
+      }\nPhone: ${mobileNumber || '9789054321'}\n\nPlease call back with dealer tier terms.`,
+  },
+];
+
 function validateField(name, value) {
   const v = String(value || '').trim();
   if (name === 'customerName') {
@@ -42,10 +93,12 @@ function validateField(name, value) {
 }
 
 export default function App() {
+  const [mode, setMode] = useState('rfq'); // 'rfq' | 'email'
   const [company, setCompany] = useState(null);
   const [products, setProducts] = useState([]);
   const [metaLoaded, setMetaLoaded] = useState(false);
 
+  // Web RFQ state
   const [form, setForm] = useState({
     customerName: '',
     companyName: '',
@@ -67,13 +120,40 @@ export default function App() {
   const [submitted, setSubmitted] = useState(null);
   const fieldRefs = useRef({});
 
+  // Sample Email Lead state
+  const initialTpl = EMAIL_TEMPLATES[0];
+  const [emailForm, setEmailForm] = useState({
+    templateId: initialTpl.id,
+    senderName: initialTpl.senderName,
+    senderEmail: '',
+    companyName: initialTpl.companyName,
+    mobileNumber: initialTpl.mobileNumber,
+    productName: '',
+    quantity: initialTpl.quantity,
+    quantityUnit: initialTpl.quantityUnit,
+    subject: initialTpl.subject,
+    body: initialTpl.buildBody(initialTpl),
+  });
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const [emailSentResult, setEmailSentResult] = useState(null);
+
   useEffect(() => {
     fetch('/api/rfq-meta')
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (json?.success && json.data) {
           setCompany(json.data.company || null);
-          setProducts(Array.isArray(json.data.products) ? json.data.products : []);
+          const prods = Array.isArray(json.data.products) ? json.data.products : [];
+          setProducts(prods);
+          if (prods.length > 0) {
+            setEmailForm((prev) => {
+              const firstName = prods[0].name;
+              const tpl = EMAIL_TEMPLATES.find((t) => t.id === prev.templateId) || EMAIL_TEMPLATES[0];
+              const nextState = { ...prev, productName: prev.productName || firstName };
+              return { ...nextState, body: tpl.buildBody(nextState) };
+            });
+          }
         }
       })
       .catch(() => {})
@@ -161,6 +241,74 @@ export default function App() {
     });
   };
 
+  const applyEmailTemplate = (tplId) => {
+    const tpl = EMAIL_TEMPLATES.find((t) => t.id === tplId) || EMAIL_TEMPLATES[0];
+    setEmailForm((prev) => {
+      const next = {
+        ...prev,
+        templateId: tpl.id,
+        senderName: tpl.senderName,
+        companyName: tpl.companyName,
+        mobileNumber: tpl.mobileNumber,
+        quantity: tpl.quantity,
+        quantityUnit: tpl.quantityUnit,
+        subject: tpl.subject,
+      };
+      next.body = tpl.buildBody(next);
+      return next;
+    });
+    setEmailError('');
+  };
+
+  const updateEmailField = (field, value) => {
+    setEmailForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field !== 'subject' && field !== 'body') {
+        const tpl = EMAIL_TEMPLATES.find((t) => t.id === next.templateId) || EMAIL_TEMPLATES[0];
+        next.body = tpl.buildBody(next);
+      }
+      return next;
+    });
+    if (emailError) setEmailError('');
+  };
+
+  const handleSendSampleEmail = async (e) => {
+    e.preventDefault();
+    const senderEmail = String(emailForm.senderEmail || '').trim();
+    if (!senderEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderEmail)) {
+      setEmailError('Please enter a valid Sender Email address.');
+      return;
+    }
+    if (!String(emailForm.body || '').trim()) {
+      setEmailError('Email body cannot be empty.');
+      return;
+    }
+
+    setEmailSending(true);
+    setEmailError('');
+    try {
+      const resp = await fetch('/api/send-sample-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          senderName: emailForm.senderName.trim(),
+          senderEmail,
+          subject: emailForm.subject.trim(),
+          body: emailForm.body.trim(),
+        }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json?.success) {
+        throw new Error(json?.error?.message || 'Could not send sample email.');
+      }
+      setEmailSentResult(json.data);
+    } catch (err) {
+      setEmailError(err?.message || 'Could not send sample email.');
+    } finally {
+      setEmailSending(false);
+    }
+  };
+
   return (
     <main className="page">
       <div className="container">
@@ -177,7 +325,213 @@ export default function App() {
           <span className="pill">Live RFQ</span>
         </header>
 
-        {submitted ? (
+        <div className="tabs-bar" role="tablist" aria-label="RFQ Submission Mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'rfq'}
+            className="tab-btn"
+            onClick={() => setMode('rfq')}
+          >
+            Submit Web RFQ
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'email'}
+            className="tab-btn"
+            onClick={() => setMode('email')}
+          >
+            Send Sample Email Lead
+          </button>
+        </div>
+
+        {mode === 'email' ? (
+          emailSentResult ? (
+            <section className="card success-box" aria-live="polite">
+              <div className="success-badge" aria-hidden="true">✓</div>
+              <h2 className="heading">Sample Inquiry Email Sent!</h2>
+              <p className="lead-text">
+                Sent from <strong>{emailSentResult.senderEmail}</strong> to your CRM inbox (
+                <strong>{emailSentResult.targetInbox}</strong>). The CRM’s live IMAP poller will automatically convert it into an <strong>Email Lead</strong> within 2 minutes (or click <em>Sync Email Leads Now</em> in CRM).
+              </p>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setEmailSentResult(null)}
+              >
+                Send Another Sample Email
+              </button>
+            </section>
+          ) : (
+            <section className="card">
+              <span className="pill">Live Email → CRM Test</span>
+              <h2 className="heading">Send Sample Email Lead</h2>
+              <p className="lead-text">
+                Pick a sample email template, enter a sender email, and send it to your CRM inbox. It will be picked up automatically by the IMAP poller as a live client enquiry.
+              </p>
+
+              {emailError && (
+                <div role="alert" aria-live="assertive" className="alert-error">
+                  {emailError}
+                </div>
+              )}
+
+              <form onSubmit={handleSendSampleEmail} noValidate>
+                <div className="grid-2">
+                  <div className="field">
+                    <label htmlFor="tpl-select">Sample Mail Template</label>
+                    <select
+                      id="tpl-select"
+                      value={emailForm.templateId}
+                      onChange={(e) => applyEmailTemplate(e.target.value)}
+                    >
+                      {EMAIL_TEMPLATES.map((t) => (
+                        <option key={t.id} value={t.id}>{t.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="tpl-sender-email">
+                      Sender Email (Buyer) <span className="req" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="tpl-sender-email"
+                      type="email"
+                      required
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={emailForm.senderEmail}
+                      onChange={(e) => updateEmailField('senderEmail', e.target.value)}
+                      placeholder="buyer@company.com"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid-3">
+                  <div className="field">
+                    <label htmlFor="tpl-sender-name">Sender Name</label>
+                    <input
+                      id="tpl-sender-name"
+                      type="text"
+                      value={emailForm.senderName}
+                      onChange={(e) => updateEmailField('senderName', e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="tpl-company">Company / Firm</label>
+                    <input
+                      id="tpl-company"
+                      type="text"
+                      value={emailForm.companyName}
+                      onChange={(e) => updateEmailField('companyName', e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="tpl-mobile">Buyer Mobile (+91)</label>
+                    <input
+                      id="tpl-mobile"
+                      type="tel"
+                      inputMode="tel"
+                      value={emailForm.mobileNumber}
+                      onChange={(e) => updateEmailField('mobileNumber', e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid-3">
+                  <div className="field">
+                    <label htmlFor="tpl-product">Product / Item</label>
+                    <select
+                      id="tpl-product"
+                      value={emailForm.productName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const match = products.find((p) => p.name === val);
+                        const unitMap = { metre: 'mtr', litre: 'ltr' };
+                        const mapped = match?.unit ? (unitMap[match.unit] || match.unit) : null;
+                        setEmailForm((prev) => {
+                          const next = {
+                            ...prev,
+                            productName: val,
+                            ...(mapped && UNITS.includes(mapped) ? { quantityUnit: mapped } : {}),
+                          };
+                          const tpl = EMAIL_TEMPLATES.find((t) => t.id === next.templateId) || EMAIL_TEMPLATES[0];
+                          next.body = tpl.buildBody(next);
+                          return next;
+                        });
+                      }}
+                    >
+                      <option value="">
+                        {metaLoaded && products.length > 0 ? 'Select item...' : 'Default template item'}
+                      </option>
+                      {products.map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="tpl-qty">Quantity</label>
+                    <input
+                      id="tpl-qty"
+                      type="number"
+                      min="1"
+                      value={emailForm.quantity}
+                      onChange={(e) => updateEmailField('quantity', e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label htmlFor="tpl-unit">Unit</label>
+                    <select
+                      id="tpl-unit"
+                      value={emailForm.quantityUnit}
+                      onChange={(e) => updateEmailField('quantityUnit', e.target.value)}
+                    >
+                      {UNITS.map((u) => (
+                        <option key={u} value={u}>{u}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="tpl-subject">Email Subject</label>
+                  <input
+                    id="tpl-subject"
+                    type="text"
+                    value={emailForm.subject}
+                    onChange={(e) => updateEmailField('subject', e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="tpl-body">Email Message Preview (Editable)</label>
+                  <textarea
+                    id="tpl-body"
+                    rows={6}
+                    value={emailForm.body}
+                    onChange={(e) => updateEmailField('body', e.target.value)}
+                  />
+                </div>
+
+                <div className="actions">
+                  <span className="hint">Delivers to your CRM monitored inbox as a real unread email</span>
+                  <button type="submit" className="btn-primary" disabled={emailSending}>
+                    {emailSending ? 'Sending Email...' : 'Send Sample Email'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          )
+        ) : submitted ? (
           <section className="card success-box" aria-live="polite">
             <div className="success-badge" aria-hidden="true">✓</div>
             <h2 className="heading">Quote Request Received!</h2>

@@ -1,3 +1,5 @@
+import nodemailer from 'nodemailer';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ success: false, error: { message: 'Method not allowed' } });
@@ -20,41 +22,35 @@ export default async function handler(req, res) {
     return res.status(400).json({ success: false, error: { message: 'Email body is required.' } });
   }
 
-  const brevoKey = process.env.BREVO_API_KEY;
-  const senderAddr = process.env.BREVO_SENDER_EMAIL || process.env.CRM_INBOX_EMAIL;
-  const targetInbox = process.env.CRM_INBOX_EMAIL || senderAddr;
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPass = process.env.SMTP_PASS;
+  const targetInbox = process.env.CRM_INBOX_EMAIL || smtpUser;
 
-  if (!brevoKey || !senderAddr || !targetInbox) {
+  if (!smtpUser || !smtpPass || !targetInbox) {
     return res.status(500).json({
       success: false,
       error: {
-        message:
-          'Server missing BREVO_API_KEY, BREVO_SENDER_EMAIL, or CRM_INBOX_EMAIL in Vercel Environment Variables.',
+        message: 'Server missing SMTP_USER or SMTP_PASS in Vercel Environment Variables.',
       },
     });
   }
 
   try {
-    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        accept: 'application/json',
-        'content-type': 'application/json',
-        'api-key': brevoKey,
-      },
-      body: JSON.stringify({
-        sender: { name: `${senderName} (RFQ)`, email: senderAddr },
-        replyTo: { name: senderName, email: senderEmail },
-        to: [{ email: targetInbox }],
-        subject,
-        textContent: `${messageBody}\n\n--\nSender: ${senderName} (${senderEmail})`,
-      }),
+    const port = Number(process.env.SMTP_PORT || 465);
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port,
+      secure: port === 465,
+      auth: { user: smtpUser, pass: smtpPass },
     });
 
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      throw new Error(data?.message || `Brevo API error (${resp.status})`);
-    }
+    await transporter.sendMail({
+      from: `"${senderName} (RFQ)" <${smtpUser}>`,
+      replyTo: `"${senderName}" <${senderEmail}>`,
+      to: targetInbox,
+      subject,
+      text: `${messageBody}\n\n--\nSender: ${senderName} (${senderEmail})`,
+    });
 
     return res.status(200).json({
       success: true,
